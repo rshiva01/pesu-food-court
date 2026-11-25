@@ -81,6 +81,28 @@ export type CreateOrderBody = {
 
 export type CreateOrderResult = { group_id: string; orders: Order[] };
 
+// ---- Online payment (one payment per order) ----
+export type AppConfig = { online_payments: boolean; payment_provider: 'fake' | 'razorpay' };
+
+// What Razorpay Checkout needs. The amount is the server's, never the cart's.
+export type PayInfo = {
+  provider: 'fake' | 'razorpay';
+  key_id: string;
+  provider_order_id: string;
+  amount_paise: number;
+  currency: string;
+  name: string;
+  description: string;
+  prefill_contact: string | null;
+};
+
+// What Checkout hands back; the server re-checks it with Razorpay.
+export type PayVerifyBody = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
 // 409 body when checkout is rejected: says which vendor/item to fix.
 export type OrderConflict = { detail: string; vendor_id?: string; item_id?: string };
 

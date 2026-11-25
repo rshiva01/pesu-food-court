@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, CreditCard, ShoppingBag, Store } from 'lucide-react';
-import { errorMessage, useCreateOrderMutation } from '@/services/api';
+import { errorMessage, useAppConfigQuery, useCreateOrderMutation } from '@/services/api';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { cartActions, cartTotal } from '@/store/cartSlice';
 import { formatPaise } from '@/lib/money';
@@ -24,7 +24,6 @@ const MODES: {
   title: string;
   body: string;
   icon: typeof Store;
-  disabled?: string;
 }[] = [
   {
     key: 'counter',
@@ -37,7 +36,6 @@ const MODES: {
     title: 'Pay online (UPI / card)',
     body: 'Skip the payment queue too.',
     icon: CreditCard,
-    disabled: 'Coming soon',
   },
 ];
 
@@ -49,6 +47,9 @@ export default function CartPage() {
   const [error, setError] = useState<string | null>(null);
   const [flagged, setFlagged] = useState<string | null>(null);
   const [createOrder, { isLoading }] = useCreateOrderMutation();
+  const { data: config } = useAppConfigQuery();
+  const offline = (k: PaymentMode) =>
+    k === 'online' && !config?.online_payments ? 'Coming soon' : undefined;
   // One key per checkout attempt: a double tap or retry can't create two orders.
   const idemKey = useRef<string>();
 
@@ -118,6 +119,7 @@ export default function CartPage() {
               {MODES.map((m) => {
                 const Icon = m.icon;
                 const selected = mode === m.key;
+                const disabled = offline(m.key);
                 return (
                   <label
                     key={m.key}
@@ -126,7 +128,7 @@ export default function CartPage() {
                       selected
                         ? 'ring-pink'
                         : 'ring-white/[0.07] hover:ring-white/20',
-                      m.disabled && 'cursor-not-allowed opacity-55'
+                      disabled && 'cursor-not-allowed opacity-55'
                     )}
                   >
                     <input
@@ -134,7 +136,7 @@ export default function CartPage() {
                       name='pay'
                       value={m.key}
                       checked={selected}
-                      disabled={!!m.disabled}
+                      disabled={!!disabled}
                       onChange={() => setMode(m.key)}
                       className='mt-1 size-5 border-pink bg-transparent text-dark-pink focus:ring-pink focus:ring-offset-burgundy'
                     />
@@ -145,9 +147,9 @@ export default function CartPage() {
                     <span className='min-w-0'>
                       <span className='flex items-center gap-2 text-body font-medium text-white'>
                         {m.title}
-                        {m.disabled && (
+                        {disabled && (
                           <span className='whitespace-nowrap rounded-full bg-white/10 px-2 py-0.5 text-caption font-normal text-pink'>
-                            {m.disabled}
+                            {disabled}
                           </span>
                         )}
                       </span>
@@ -180,9 +182,13 @@ export default function CartPage() {
             · <span className='tabular'>{formatPaise(cartTotal(cart))}</span>
           </PrimaryButton>
           <p className='text-center text-caption text-white/50'>
-            {cart.groups.length > 1
-              ? 'You’ll get one token per counter. Pay each counter when you collect.'
-              : 'You’ll get a token number to collect your food.'}
+            {mode === 'online'
+              ? cart.groups.length > 1
+                ? 'Next you pay each counter separately. Each token appears once its payment goes through.'
+                : 'Next you pay online. Your token appears once the payment goes through.'
+              : cart.groups.length > 1
+                ? 'You’ll get one token per counter. Pay each counter when you collect.'
+                : 'You’ll get a token number to collect your food.'}
           </p>
         </div>
       </div>

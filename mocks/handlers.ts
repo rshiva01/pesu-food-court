@@ -87,7 +87,7 @@ function publicVendor(v: DbVendor) {
 
 function vendorStats(db: DB, vendorId: string) {
   const today = db.orders.filter(
-    (o) => o.vendor.id === vendorId && isToday(o.created_at)
+    (o) => o.vendor.id === vendorId && o.token_no && isToday(o.created_at)
   );
   const counted = today.filter(
     (o) => !['cancelled', 'refunded'].includes(o.status)
@@ -137,6 +137,14 @@ function validMenuInput(b: unknown): MenuItemInput | null {
     is_veg: !!x.is_veg,
     is_available: !!x.is_available,
   };
+}
+
+function nextToken(db: DB, v: DbVendor) {
+  const n =
+    db.orders.filter(
+      (o) => o.vendor.id === v.id && o.token_no && isToday(o.created_at)
+    ).length + 1;
+  return `${v.token_prefix}-${String(n).padStart(3, '0')}`;
 }
 
 // Allowed vendor transitions. collect + mark-paid have their own endpoints.
@@ -213,6 +221,47 @@ export async function handle(req: Req): Promise<Res> {
     const v = db.vendors.find((x) => x.slug === menuMatch[1] && x.is_active);
     if (!v) return err(404, 'Not found');
     return ok({ vendor: publicVendor(v), items: db.menus[v.id] ?? [] });
+  }
+
+  if (m === 'GET' && path === 'config')
+    return ok({ online_payments: true, payment_provider: 'fake' });
+
+  // ---------------- online payment (fake gateway) ----------------
+  const pm = path.match(/^orders\/([\w-]+)\/pay(\/verify)?$/);
+  const fc = path.match(/^payments\/fake\/([\w-]+)\/complete$/);
+  if (m === 'POST' && (pm || fc)) {
+    const phone = getSession('student');
+    if (!phone) return err(401, 'Not authenticated');
+    if (fc)
+      return ok({
+        razorpay_order_id: fc[1],
+        razorpay_payment_id: `pay_${uid().slice(0, 8)}`,
+        razorpay_signature: 'mock',
+      });
+    const o = db.orders.find((x) => x.id === pm![1] && x.student_phone === phone);
+    if (!o) return err(404, 'Order not found');
+    if (!pm![2]) {
+      if (o.status !== 'pending_payment')
+        return err(409, 'This order doesn’t need payment');
+      return ok({
+        provider: 'fake',
+        key_id: 'fake_key',
+        provider_order_id: `order_${o.id.slice(0, 8)}`,
+        amount_paise: o.total_paise,
+        currency: 'INR',
+        name: 'PESU Food Court',
+        description: `Order at ${o.vendor.name}`,
+        prefill_contact: phone,
+      });
+    }
+    if (o.status === 'pending_payment') {
+      const v = db.vendors.find((x) => x.id === o.vendor.id)!;
+      o.token_no = nextToken(db, v);
+      o.status = 'confirmed';
+      o.payment_status = 'paid';
+      save();
+    }
+    return ok(toStudentOrder(o));
   }
 
   // ---------------- student orders ----------------
@@ -298,18 +347,16 @@ export async function handle(req: Req): Promise<Res> {
       // Pass 2: create one order per vendor, each with its own token.
       const now = new Date().toISOString();
       const created: DbOrder[] = planned.map(({ v, lines }) => {
-        const n =
-          db.orders.filter((o) => o.vendor.id === v.id && isToday(o.created_at))
-            .length + 1;
+        const online = b.payment_mode === 'online';
         const order: DbOrder = {
           id: uid(),
           group_id: b.idempotency_key,
           vendor: { id: v.id, slug: v.slug, name: v.name },
-          token_no: `${v.token_prefix}-${String(n).padStart(3, '0')}`,
-          status:
-            b.payment_mode === 'counter' ? 'awaiting_payment' : 'confirmed',
+          // online: token only after payment (see orders/{id}/pay/verify)
+          token_no: online ? null : nextToken(db, v),
+          status: online ? 'pending_payment' : 'awaiting_payment',
           payment_mode: b.payment_mode,
-          payment_status: b.payment_mode === 'counter' ? 'unpaid' : 'paid',
+          payment_status: 'unpaid',
           total_paise: lines.reduce(
             (s, l) => s + l.unit_price_paise * l.qty,
             0
@@ -385,7 +432,9 @@ export async function handle(req: Req): Promise<Res> {
 
     if (m === 'GET' && path === 'vendor/orders') {
       const list = db.orders
-        .filter((o) => o.vendor.id === vendor.id && isToday(o.created_at))
+        .filter(
+          (o) => o.vendor.id === vendor.id && o.token_no && isToday(o.created_at)
+        )
         .map(toVendorOrder);
       return ok(list);
     }
@@ -396,7 +445,7 @@ export async function handle(req: Req): Promise<Res> {
     if (so) {
       // vendor-scoped lookup — another vendor's order id is simply "not found"
       const o = db.orders.find(
-        (x) => x.id === so[1] && x.vendor.id === vendor.id
+        (x) => x.id === so[1] && x.vendor.id === vendor.id && x.token_no
       );
       if (!o) return err(404, 'Order not found');
       if (m === 'PATCH' && so[2] === 'status') {

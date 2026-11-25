@@ -11,6 +11,7 @@ import {
   TokenTicket,
   pillClass,
 } from '../../components/ui';
+import PayButton from '../../components/student/PayButton';
 
 export default function OrdersPage() {
   return (
@@ -56,6 +57,7 @@ function Orders() {
                 >
                   <TokenTicket order={o} size='sm' />
                 </Link>
+                {o.status === 'pending_payment' && <PayButton order={o} compact />}
               </li>
             ))}
           </ul>

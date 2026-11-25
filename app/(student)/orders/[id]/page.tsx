@@ -5,6 +5,9 @@ import { ArrowLeft, ReceiptText } from 'lucide-react';
 import { useOrderQuery } from '@/services/api';
 import { formatPaise } from '@/lib/money';
 import { Card, EmptyState, Skeleton, TokenTicket, pillClass } from '../../../components/ui';
+import PayButton from '../../../components/student/PayButton';
+
+const PAYMENT_LABEL = { paid: 'Paid', unpaid: 'Unpaid', refunded: 'Refunded' } as const;
 
 const LIVE = new Set(['pending_payment', 'awaiting_payment', 'confirmed', 'preparing']);
 
@@ -46,6 +49,8 @@ export default function OrderPage({ params }: { params: { id: string } }) {
 
       <TokenTicket order={order} />
 
+      {order.status === 'pending_payment' && <PayButton order={order} />}
+
       {live && (
         <p className='mt-3 flex items-center justify-center gap-2 text-caption text-white/55'>
           <span className='size-1.5 animate-pulse-soft rounded-full bg-pink' aria-hidden />
@@ -69,8 +74,8 @@ export default function OrderPage({ params }: { params: { id: string } }) {
         </ul>
         <div className='mt-1 flex items-baseline justify-between border-t border-white/10 pt-3'>
           <span className='text-meta text-pink/80'>
-            {order.payment_mode === 'counter' ? 'Pay at counter' : 'Paid online'} ·{' '}
-            {order.payment_status === 'paid' ? 'Paid' : 'Unpaid'}
+            {order.payment_mode === 'counter' ? 'Pay at counter' : 'Online'} ·{' '}
+            {PAYMENT_LABEL[order.payment_status]}
           </span>
           <span className='tabular text-h3 font-semibold text-pure-white'>
             {formatPaise(order.total_paise)}

@@ -6,6 +6,9 @@ import {
   type FetchBaseQueryError,
 } from '@reduxjs/toolkit/query/react';
 import type {
+  AppConfig,
+  PayInfo,
+  PayVerifyBody,
   AdminVendor,
   AuditEntry,
   CreateOrderBody,
@@ -137,6 +140,25 @@ export const api = createApi({
       query: (id) => `orders/${encodeURIComponent(id)}`,
       providesTags: (_r, _e, id) => [{ type: 'Orders', id }],
     }),
+    appConfig: b.query<AppConfig, void>({ query: () => 'config' }),
+    startPayment: b.mutation<PayInfo, string>({
+      query: (id) => ({ url: `orders/${encodeURIComponent(id)}/pay`, method: 'POST' }),
+    }),
+    verifyPayment: b.mutation<Order, { id: string } & PayVerifyBody>({
+      query: ({ id, ...body }) => ({
+        url: `orders/${encodeURIComponent(id)}/pay/verify`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Orders'],
+    }),
+    // Dev only (fake gateway): stands in for the Razorpay popup.
+    fakeCompletePayment: b.mutation<PayVerifyBody, string>({
+      query: (gwOrderId) => ({
+        url: `payments/fake/${encodeURIComponent(gwOrderId)}/complete`,
+        method: 'POST',
+      }),
+    }),
 
     // ---------- staff ----------
     staffLogin: b.mutation<StaffUser, StaffLoginBody>({
@@ -264,6 +286,10 @@ export const {
   useCreateOrderMutation,
   useMyOrdersQuery,
   useOrderQuery,
+  useAppConfigQuery,
+  useStartPaymentMutation,
+  useVerifyPaymentMutation,
+  useFakeCompletePaymentMutation,
   useStaffLoginMutation,
   useVendorMeQuery,
   useVendorLogoutMutation,
