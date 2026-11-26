@@ -14,7 +14,8 @@ export default function AdminConsoleLayout({ children }: { children: React.React
 
   useEffect(() => {
     if (isError) router.replace('/admin/login');
-  }, [isError, router]);
+    else if (me?.must_change_password) router.replace('/admin/password');
+  }, [isError, me, router]);
 
   return (
     <div className='min-h-dvh bg-purple'>

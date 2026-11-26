@@ -19,16 +19,18 @@ export default function VendorConsoleLayout({ children }: { children: React.Reac
   const router = useRouter();
   const { data: me, isError, isLoading } = useVendorMeQuery();
   // shared subscription with the queue page; also feeds the tab badge
+  const mustChange = !!me?.user.must_change_password;
   const { data: orders } = useVendorOrdersQuery(undefined, {
     pollingInterval: 4000,
-    skip: !me,
+    skip: !me || mustChange,
   });
   const [updateShop, shopState] = useUpdateShopMutation();
   const [logout] = useVendorLogoutMutation();
 
   useEffect(() => {
     if (isError) router.replace('/vendor/login');
-  }, [isError, router]);
+    else if (mustChange) router.replace('/vendor/password');
+  }, [isError, mustChange, router]);
 
   const open = orders?.filter((o) => ACTIVE.has(o.status)).length ?? 0;
   const v = me?.vendor;

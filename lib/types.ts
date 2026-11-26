@@ -116,7 +116,12 @@ export type StaffUser = {
   username: string;
   name: string;
   role: 'vendor' | 'admin';
+  // true after the admin creates the account or resets its login: the
+  // server refuses everything but /me until a new password is set
+  must_change_password?: boolean;
 };
+
+export type PasswordChangeBody = { current_password: string; new_password: string };
 
 export type StaffLoginBody = { username: string; password: string; totp: string };
 

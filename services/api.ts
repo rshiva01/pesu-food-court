@@ -18,6 +18,7 @@ import type {
   NewVendorBody,
   NewVendorResult,
   OrderStatus,
+  PasswordChangeBody,
   ShopPatch,
   StaffLoginBody,
   StaffUser,
@@ -165,6 +166,10 @@ export const api = createApi({
       query: (body) => ({ url: 'auth/staff/login', method: 'POST', body }),
       invalidatesTags: ['VendorMe', 'AdminMe'],
     }),
+    changeStaffPassword: b.mutation<StaffUser, PasswordChangeBody>({
+      query: (body) => ({ url: 'auth/staff/password', method: 'POST', body }),
+      invalidatesTags: ['VendorMe', 'AdminMe'],
+    }),
 
     // ---------- vendor console ----------
     vendorMe: b.query<VendorSession, void>({
@@ -252,6 +257,14 @@ export const api = createApi({
       }),
       invalidatesTags: ['AdminVendors', 'Audit', 'Vendors'],
     }),
+    // Lost phone / forgotten password: new one-time credentials, vendor signed out.
+    resetVendorLogin: b.mutation<NewVendorResult, string>({
+      query: (id) => ({
+        url: `admin/vendors/${encodeURIComponent(id)}/reset-login`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['AdminVendors', 'Audit'],
+    }),
     adminOrders: b.query<VendorOrder[], { vendor?: string; status?: string }>({
       query: ({ vendor, status }) => {
         const q = new URLSearchParams();
@@ -308,7 +321,9 @@ export const {
   useAdminVendorsQuery,
   useCreateVendorMutation,
   useUpdateVendorMutation,
+  useResetVendorLoginMutation,
   useAdminOrdersQuery,
+  useChangeStaffPasswordMutation,
   useAdminOrderActionMutation,
   useAuditQuery,
 } = api;

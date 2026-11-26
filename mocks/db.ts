@@ -14,6 +14,7 @@ export type DbStaff = {
   role: 'vendor' | 'admin';
   vendor_id?: string;
   is_active: boolean;
+  must_change_password?: boolean; // set by admin create / reset login
 };
 
 export type DB = {

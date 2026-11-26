@@ -31,7 +31,8 @@ export default function StaffLogin({ role }: { role: 'vendor' | 'admin' }) {
         setError(`This is a ${u.role} account — use the ${u.role} login`);
         return;
       }
-      router.replace(role === 'vendor' ? '/vendor' : '/admin/vendors');
+      if (u.must_change_password) router.replace(`/${role}/password`);
+      else router.replace(role === 'vendor' ? '/vendor' : '/admin/vendors');
     } catch (err) {
       setError(errorMessage(err, 'Couldn’t sign in'));
       setTotp('');

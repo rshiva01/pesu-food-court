@@ -2,12 +2,17 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { Plus, Store } from 'lucide-react';
-import { errorMessage, useAdminVendorsQuery, useUpdateVendorMutation } from '@/services/api';
-import type { AdminVendor } from '@/lib/types';
+import { KeyRound, Plus, Store } from 'lucide-react';
+import {
+  errorMessage,
+  useAdminVendorsQuery,
+  useResetVendorLoginMutation,
+  useUpdateVendorMutation,
+} from '@/services/api';
+import type { AdminVendor, NewVendorResult } from '@/lib/types';
 import { formatPaise } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import NewVendorDialog from '../../../components/staff/NewVendorDialog';
+import NewVendorDialog, { CredentialsView } from '../../../components/staff/NewVendorDialog';
 import { Dialog, EmptyState, PrimaryButton, Skeleton } from '../../../components/ui';
 
 export default function AdminVendors() {
@@ -16,6 +21,26 @@ export default function AdminVendors() {
   const [creating, setCreating] = useState(false);
   const [toggling, setToggling] = useState<AdminVendor | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resetLogin, resetState] = useResetVendorLoginMutation();
+  const [resetting, setResetting] = useState<AdminVendor | null>(null);
+  const [resetResult, setResetResult] = useState<NewVendorResult | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  function closeReset() {
+    setResetting(null);
+    setResetResult(null);
+    setResetError(null);
+  }
+
+  async function confirmReset() {
+    if (!resetting) return;
+    setResetError(null);
+    try {
+      setResetResult(await resetLogin(resetting.id).unwrap());
+    } catch (e) {
+      setResetError(errorMessage(e));
+    }
+  }
 
   const totalRev = data?.reduce((s, v) => s + v.revenue_today_paise, 0) ?? 0;
   const totalOrders = data?.reduce((s, v) => s + v.orders_today, 0) ?? 0;
@@ -83,6 +108,14 @@ export default function AdminVendors() {
               </div>
               <button
                 type='button'
+                onClick={() => setResetting(v)}
+                disabled={!v.is_active}
+                className='inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-meta font-medium text-pink ring-1 ring-inset ring-pink/30 transition-colors hover:bg-white/5 disabled:hidden'
+              >
+                <KeyRound className='size-4' aria-hidden /> Reset login
+              </button>
+              <button
+                type='button'
                 onClick={() => setToggling(v)}
                 className={cn(
                   'min-h-11 rounded-full px-4 text-meta font-medium ring-1 ring-inset transition-colors',
@@ -97,6 +130,33 @@ export default function AdminVendors() {
       )}
 
       <NewVendorDialog open={creating} onClose={() => setCreating(false)} />
+
+      <Dialog
+        open={!!resetting}
+        onClose={closeReset}
+        title={resetResult ? `New login for ${resetting?.name}` : `Reset login for ${resetting?.name}?`}
+        description={
+          resetResult
+            ? 'Give these to the vendor in person. They are shown only once.'
+            : 'Use this when the vendor lost their phone or forgot the password. Their old password and authenticator stop working, and every device they’re signed in on is signed out.'
+        }
+      >
+        {resetResult ? (
+          <CredentialsView result={resetResult} onDone={closeReset} />
+        ) : (
+          <>
+            {resetError && <p role='alert' className='mb-3 text-meta text-danger'>{resetError}</p>}
+            <div className='flex flex-col gap-2'>
+              <PrimaryButton onClick={confirmReset} loading={resetState.isLoading} variant='danger'>
+                Reset &amp; generate new login
+              </PrimaryButton>
+              <PrimaryButton variant='ghost' onClick={closeReset}>
+                Cancel
+              </PrimaryButton>
+            </div>
+          </>
+        )}
+      </Dialog>
 
       <Dialog
         open={!!toggling}

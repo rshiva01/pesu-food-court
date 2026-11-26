@@ -11,6 +11,7 @@ import type {
   NewVendorBody,
   Order,
   OrderStatus,
+  PasswordChangeBody,
   ShopPatch,
   StaffLoginBody,
   StaffUser,
@@ -59,7 +60,13 @@ function toStudentOrder(o: DbOrder): Order {
 }
 
 function staffUser(s: DbStaff): StaffUser {
-  return { id: s.id, username: s.username, name: s.name, role: s.role };
+  return {
+    id: s.id,
+    username: s.username,
+    name: s.name,
+    role: s.role,
+    must_change_password: !!s.must_change_password,
+  };
 }
 
 function audit(
@@ -112,6 +119,19 @@ function adminVendor(db: DB, v: DbVendor): AdminVendor {
     orders_today: st.orders_today,
     revenue_today_paise: st.revenue_today_paise,
   };
+}
+
+// Temp password + authenticator key the admin hands to a vendor (create / reset).
+function newCredentials(username: string) {
+  const temp = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((x) => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31])
+    .join('')
+    .replace(/(.{3})(?!$)/g, '$1-');
+  const secret = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+    .map((x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[x % 32])
+    .join('');
+  const uri = `otpauth://totp/PESU%20Food%20Court:${username}?secret=${secret}&issuer=PESU%20Food%20Court`;
+  return { temp, secret, uri };
 }
 
 // --- validation helpers (the real API uses Pydantic with extra="forbid") ---
@@ -210,6 +230,25 @@ export async function handle(req: Req): Promise<Res> {
   if (m === 'POST' && (path === 'vendor/logout' || path === 'admin/logout')) {
     clearSession(path.startsWith('vendor') ? 'vendor' : 'admin');
     return ok(null, 204);
+  }
+  if (m === 'POST' && path === 'auth/staff/password') {
+    const ids = [getSession('vendor'), getSession('admin')];
+    const s = db.staff.find((x) => ids.includes(x.id) && x.is_active);
+    if (!s) return err(401, 'Not authenticated');
+    const b = req.body as PasswordChangeBody;
+    if (b.current_password !== s.password)
+      return err(400, 'Current password is wrong');
+    const pw = b.new_password ?? '';
+    if (pw.length < 10) return err(422, 'Use at least 10 characters');
+    if (pw === s.password)
+      return err(422, 'Pick a password different from the current one');
+    if (pw.toLowerCase().includes(s.username))
+      return err(422, 'Password must not contain your username');
+    s.password = pw;
+    s.must_change_password = false;
+    audit(db, s.username, 'auth.password_changed', s.role);
+    save();
+    return ok(staffUser(s));
   }
 
   // ---------------- public catalog ----------------
@@ -403,6 +442,8 @@ export async function handle(req: Req): Promise<Res> {
       (v) => v.id === staff?.vendor_id && v.is_active
     );
     if (!staff || !vendor) return err(401, 'Not authenticated');
+    if (staff.must_change_password && path !== 'vendor/me')
+      return err(403, 'Password change required');
     const who = staff.username;
 
     if (m === 'GET' && path === 'vendor/me')
@@ -543,6 +584,8 @@ export async function handle(req: Req): Promise<Res> {
       (s) => s.id === sid && s.role === 'admin' && s.is_active
     );
     if (!admin) return err(401, 'Not authenticated');
+    if (admin.must_change_password && path !== 'admin/me')
+      return err(403, 'Password change required');
     const who = admin.username;
 
     if (m === 'GET' && path === 'admin/me') return ok(staffUser(admin));
@@ -580,13 +623,7 @@ export async function handle(req: Req): Promise<Res> {
         token_prefix: prefix,
         is_active: true,
       };
-      const temp = Array.from(crypto.getRandomValues(new Uint8Array(12)))
-        .map((x) => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31])
-        .join('')
-        .replace(/(.{3})(?!$)/g, '$1-');
-      const secret = Array.from(crypto.getRandomValues(new Uint8Array(16)))
-        .map((x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[x % 32])
-        .join('');
+      const { temp, secret, uri } = newCredentials(username);
       db.vendors.push(v);
       db.menus[v.id] = [];
       db.staff.push({
@@ -597,6 +634,7 @@ export async function handle(req: Req): Promise<Res> {
         role: 'vendor',
         vendor_id: v.id,
         is_active: true,
+        must_change_password: true,
       });
       audit(db, who, 'vendor.create', name, `@${username} · ${prefix}`);
       save();
@@ -605,10 +643,30 @@ export async function handle(req: Req): Promise<Res> {
           vendor: adminVendor(db, v),
           temp_password: temp,
           totp_secret: secret,
-          otpauth_uri: `otpauth://totp/PESU%20Food%20Court:${username}?secret=${secret}&issuer=PESU%20Food%20Court`,
+          otpauth_uri: uri,
         },
         201
       );
+    }
+
+    const reset = path.match(/^admin\/vendors\/([\w-]+)\/reset-login$/);
+    if (m === 'POST' && reset) {
+      const v = db.vendors.find((x) => x.id === reset[1]);
+      if (!v) return err(404, 'Vendor not found');
+      const s = db.staff.find((x) => x.vendor_id === v.id);
+      if (!s) return err(409, 'This vendor has no staff login');
+      const { temp, secret, uri } = newCredentials(s.username);
+      s.password = temp;
+      s.must_change_password = true;
+      if (getSession('vendor') === s.id) clearSession('vendor'); // signed out
+      audit(db, who, 'vendor.reset_login', v.name, `@${s.username}`);
+      save();
+      return ok({
+        vendor: adminVendor(db, v),
+        temp_password: temp,
+        totp_secret: secret,
+        otpauth_uri: uri,
+      });
     }
 
     const av = path.match(/^admin\/vendors\/([\w-]+)$/);

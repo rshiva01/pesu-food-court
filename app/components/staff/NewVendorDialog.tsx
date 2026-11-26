@@ -33,6 +33,33 @@ function CopyRow({ label, value, mono }: { label: string; value: string; mono?: 
   );
 }
 
+// One-time login details (new vendor or "Reset login").
+export function CredentialsView({
+  result,
+  onDone,
+  note,
+}: {
+  result: NewVendorResult;
+  onDone: () => void;
+  note?: string;
+}) {
+  return (
+    <div className='space-y-3'>
+      <CopyRow label='Username' value={result.vendor.username} />
+      <CopyRow label='Temporary password' value={result.temp_password} mono />
+      <CopyRow label='Authenticator key' value={result.totp_secret.replace(/(.{4})/g, '$1 ').trim()} mono />
+      <p className='flex gap-2 rounded-xl bg-danger/10 px-4 py-3 text-meta text-danger'>
+        <TriangleAlert className='mt-0.5 size-4 shrink-0' aria-hidden />
+        <span>
+          The vendor adds the key to Google Authenticator (“Enter a setup key”), then sets a new
+          password on first sign-in.{note ? ` ${note}` : ''}
+        </span>
+      </p>
+      <PrimaryButton onClick={onDone}>Done</PrimaryButton>
+    </div>
+  );
+}
+
 export default function NewVendorDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [create, { isLoading }] = useCreateVendorMutation();
   const [name, setName] = useState('');
@@ -80,17 +107,7 @@ export default function NewVendorDialog({ open, onClose }: { open: boolean; onCl
         title={`${result.vendor.name} is set up`}
         description='Give these to the vendor in person. They are shown only once.'
       >
-        <div className='space-y-3'>
-          <CopyRow label='Username' value={result.vendor.username} />
-          <CopyRow label='Temporary password' value={result.temp_password} mono />
-          <CopyRow label='Authenticator key' value={result.totp_secret.replace(/(.{4})/g, '$1 ').trim()} mono />
-          <p className='flex gap-2 rounded-xl bg-danger/10 px-4 py-3 text-meta text-danger'>
-            <TriangleAlert className='mt-0.5 size-4 shrink-0' aria-hidden />
-            The vendor adds the key to Google Authenticator (“Enter a setup key”), then changes the
-            password on first sign-in. The counter starts closed.
-          </p>
-          <PrimaryButton onClick={onClose}>Done</PrimaryButton>
-        </div>
+        <CredentialsView result={result} onDone={onClose} note='The counter starts closed.' />
       </Dialog>
     );
 
